@@ -96,6 +96,7 @@ type FlowEdgeData = {
   sequenceLength: number
   animationEpoch: number
   onAttributeEffect: (owner: string, attribute: string, effect: 'emit' | 'impact') => void
+  onHover: (hovered: boolean) => void
 }
 
 const props = defineProps<{
@@ -514,7 +515,19 @@ const graph = computed(() => {
           sequenceIndex: scheduleIndexByPair.get(pairKey) ?? -1,
           sequenceLength: depthWaves.length,
           animationEpoch: animationEpoch.value,
-          onAttributeEffect: triggerAttributeEffect
+          onAttributeEffect: triggerAttributeEffect,
+          onHover: (hovered) => {
+            flowEdges.value = flowEdges.value.map((currentEdge) =>
+              currentEdge.id === pairKey
+                ? {
+                    ...currentEdge,
+                    markerEnd: hovered
+                      ? { type: MarkerType.ArrowClosed, color: 'var(--color-primary)' }
+                      : MarkerType.ArrowClosed
+                  }
+                : currentEdge
+            )
+          }
         } satisfies FlowEdgeData
       }
     }
@@ -821,56 +834,64 @@ const AnimatedFlowEdge = defineComponent({
       })
       const { opacity = 1, ...lineStyle } = edgeProps.style ?? {}
 
-      return h('g', { opacity }, [
-        h(BaseEdge, {
-          path,
-          markerEnd: edgeProps.markerEnd,
-          interactionWidth: edgeProps.interactionWidth,
-          style: lineStyle
-        }),
-        h('path', {
-          d: path,
-          ref: (element: unknown) => {
-            measuredPath.value = element instanceof SVGPathElement ? element : null
-          },
-          visibility: 'hidden'
-        }),
-        h(EdgeLabelRenderer, null, {
-          default: () => [
-            ...edgeProps.data.particles.map((particle, index) =>
+      return h(
+        'g',
+        {
+          opacity,
+          onMouseenter: () => edgeProps.data.onHover(true),
+          onMouseleave: () => edgeProps.data.onHover(false)
+        },
+        [
+          h(BaseEdge, {
+            path,
+            markerEnd: edgeProps.markerEnd,
+            interactionWidth: edgeProps.interactionWidth,
+            style: lineStyle
+          }),
+          h('path', {
+            d: path,
+            ref: (element: unknown) => {
+              measuredPath.value = element instanceof SVGPathElement ? element : null
+            },
+            visibility: 'hidden'
+          }),
+          h(EdgeLabelRenderer, null, {
+            default: () => [
+              ...edgeProps.data.particles.map((particle, index) =>
+                h('div', {
+                  key: `${edgeProps.id}:particle:${index}`,
+                  class: 'lineage-particle',
+                  style: {
+                    display: 'none',
+                    width: '9px',
+                    height: '9px',
+                    backgroundColor: particle.color
+                  },
+                  ref: (element: unknown) => {
+                    if (element instanceof HTMLDivElement) {
+                      particleElements.set(index, element)
+                    } else {
+                      particleElements.delete(index)
+                    }
+                  }
+                })
+              ),
               h('div', {
-                key: `${edgeProps.id}:particle:${index}`,
-                class: 'lineage-particle',
+                class: 'lineage-particle lineage-particle--merged',
                 style: {
                   display: 'none',
-                  width: '9px',
-                  height: '9px',
-                  backgroundColor: particle.color
+                  width: '13px',
+                  height: '13px',
+                  backgroundColor: edgeProps.data.particles[0]?.color ?? '#3a86ff'
                 },
                 ref: (element: unknown) => {
-                  if (element instanceof HTMLDivElement) {
-                    particleElements.set(index, element)
-                  } else {
-                    particleElements.delete(index)
-                  }
+                  mergedParticle.value = element instanceof HTMLDivElement ? element : null
                 }
               })
-            ),
-            h('div', {
-              class: 'lineage-particle lineage-particle--merged',
-              style: {
-                display: 'none',
-                width: '13px',
-                height: '13px',
-                backgroundColor: edgeProps.data.particles[0]?.color ?? '#3a86ff'
-              },
-              ref: (element: unknown) => {
-                mergedParticle.value = element instanceof HTMLDivElement ? element : null
-              }
-            })
-          ]
-        })
-      ])
+            ]
+          })
+        ]
+      )
     }
   }
 })
