@@ -37,7 +37,15 @@ interface Relationship {
 interface Entity {
   name: string
   description?: string
-  attributes?: Record<string, Relationship | Relationship[] | string | null>
+  attributes?: Record<
+    string,
+    {
+      data_type?: string
+      description?: string
+      expressions?: string
+      relationships?: Relationship[]
+    } | null
+  >
 }
 
 type RelationshipSelection = {
@@ -108,10 +116,7 @@ const relationshipEdges = computed<FieldEdge[]>(() => {
 
   for (const entity of props.entities) {
     for (const [sourceAttribute, value] of Object.entries(entity.attributes ?? {})) {
-      if (value === null || typeof value !== 'object') continue
-      const relationships = Array.isArray(value) ? value : [value]
-
-      for (const relationship of relationships) {
+      for (const relationship of value?.relationships ?? []) {
         if (!relationship.name) continue
 
         const targetAttribute = relationship.attribute || sourceAttribute

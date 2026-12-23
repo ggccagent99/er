@@ -22,7 +22,6 @@ import {
   ElRow,
   ElCol
 } from 'element-plus'
-import { isArray, isPlainObject, isString } from '@gldb/shared'
 import { IconTree, IconAttribute } from 'icons'
 import { useI18n } from 'vue-i18n'
 
@@ -32,7 +31,12 @@ type Relationship = {
   description?: string
 }
 
-type AttributeValue = string | Relationship | Relationship[] | null
+type AttributeValue = {
+  data_type?: string
+  description?: string
+  expressions?: string
+  relationships?: Relationship[]
+} | null
 
 type Entity = {
   name: string
@@ -214,12 +218,7 @@ const title = computed(() =>
 )
 
 function getRelationships(value: AttributeValue): Relationship[] {
-  if (Array.isArray(value)) {
-    return value.filter(
-      (item): item is Relationship => !!item && typeof item === 'object' && !!item.name
-    )
-  }
-  return value && typeof value === 'object' && value.name ? [value] : []
+  return value?.relationships?.filter((relationship) => !!relationship.name) ?? []
 }
 
 function getRelationshipAttributes(
@@ -466,7 +465,7 @@ function handleAttributeClick(entityName: string, attributeName: string, value: 
 }
 
 function isRelationships(value: AttributeValue) {
-  return isArray(value) || isPlainObject(value)
+  return getRelationships(value).length > 0
 }
 
 const defaultExpandedKeys = computed(() => {
@@ -577,17 +576,17 @@ function toggleExpand(name: string) {
                 <div class="attribute-type" />
                 <div class="title">
                   <div class="name" v-text="name" />
-                  <div v-if="isString(value)" class="description" v-text="value" />
+                  <div v-if="value?.description" class="description" v-text="value.description" />
                 </div>
                 <ElTag
-                  v-if="isPlainObject(value) || isArray(value)"
+                  v-if="getRelationships(value).length"
                   type="warning"
                   round
                   size="small"
                   effect="plain"
                   class="relationship"
                 >
-                  {{ isPlainObject(value) ? 1 : (value as Relationship[]).length }}
+                  {{ getRelationships(value).length }}
                 </ElTag>
               </div>
             </div>
@@ -664,9 +663,9 @@ function toggleExpand(name: string) {
                   <div class="title">
                     <div class="name" v-text="attribute.name" />
                     <div
-                      v-if="isString(attribute.value)"
+                      v-if="attribute.value?.description"
                       class="description"
-                      v-text="attribute.value"
+                      v-text="attribute.value.description"
                     />
                   </div>
                   <ElTag
@@ -802,9 +801,9 @@ function toggleExpand(name: string) {
                   <div class="title">
                     <div class="name" v-text="attribute.name" />
                     <div
-                      v-if="isString(attribute.value)"
+                      v-if="attribute.value?.description"
                       class="description"
-                      v-text="attribute.value"
+                      v-text="attribute.value.description"
                     />
                   </div>
                   <ElTag

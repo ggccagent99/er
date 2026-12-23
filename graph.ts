@@ -225,24 +225,18 @@ export function renderEntityGraph(
     addEntityNode(entity.name, entity.description)
 
     for (const [attributeName, value] of Object.entries(entity.attributes ?? {})) {
-      const isRelationship = value !== null && typeof value === 'object'
-      const relationships: Relationship[] = isRelationship
-        ? Array.isArray(value)
-          ? value
-          : [value as Relationship]
-        : []
+      const relationships = value?.relationships ?? []
 
       const attrId = attributeId(entity.name, attributeName)
 
-      const descriptions =
-        typeof value === 'string'
-          ? [value]
-          : relationships
-              .map((relationship) => relationship.description)
-              .filter((description): description is string => !!description)
+      const descriptions = [
+        value?.description,
+        ...relationships.map((relationship) => relationship.description)
+      ].filter((description): description is string => !!description)
 
       const description = [...new Set(descriptions)].join('；') || undefined
       const validRelationships = relationships.filter((relationship) => !!relationship.name)
+      const isRelationship = validRelationships.length > 0
 
       const relationshipFlows = validRelationships.map((relationship) => {
         const targetAttribute = relationship.attribute || attributeName

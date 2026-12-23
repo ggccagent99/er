@@ -13,7 +13,12 @@ type Relationship = {
   description?: string
 }
 
-type AttributeValue = string | Relationship | Relationship[] | null
+type AttributeValue = {
+  data_type?: string
+  description?: string
+  expressions?: string
+  relationships?: Relationship[]
+} | null
 
 type Entity = {
   name: string
@@ -73,22 +78,14 @@ function selectRelationship(owner: string, attribute: string, relationship: Rela
 function getRelationshipForField(owner: string, attribute: string): Relationship | undefined {
   const entity = entities.value.find((item) => item.name === owner)
   const value = entity?.attributes?.[attribute]
-  const relationships = Array.isArray(value) ? value : value ? [value] : []
-
-  const outgoingRelationship = relationships.find(
-    (item): item is Relationship => typeof item === 'object' && item !== null
-  )
+  const outgoingRelationship = value?.relationships?.[0]
   if (outgoingRelationship) return outgoingRelationship
 
   for (const candidate of entities.value) {
-    for (const [sourceAttribute, candidateValue] of Object.entries(candidate.attributes ?? {})) {
-      const candidateRelationships = Array.isArray(candidateValue)
-        ? candidateValue
-        : candidateValue && typeof candidateValue === 'object'
-          ? [candidateValue]
-          : []
-
-      const incomingRelationship = candidateRelationships.find(
+    for (const [sourceAttribute, candidateAttribute] of Object.entries(
+      candidate.attributes ?? {}
+    )) {
+      const incomingRelationship = candidateAttribute?.relationships?.find(
         (relationship) =>
           relationship.name === owner && (relationship.attribute || sourceAttribute) === attribute
       )
@@ -117,9 +114,7 @@ function handleGraphSelection(selection: GraphSelection | null) {
       entities.value.find((entity) => entity.name === selection.owner)?.attributes?.[
         selection.attribute
       ] ?? null
-    const relationship = (Array.isArray(value) ? value : value ? [value] : []).find(
-      (item): item is Relationship => typeof item === 'object' && item !== null
-    )
+    const relationship = value?.relationships?.[0]
 
     activeEntityName.value = selection.owner
     activeRelationship.value = relationship
