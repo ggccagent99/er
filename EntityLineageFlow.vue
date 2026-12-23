@@ -976,6 +976,14 @@ defineExpose({ getDataURL })
     stroke-linecap: round;
   }
 
+  :deep(.vue-flow__edge:hover) {
+    z-index: 1000;
+  }
+
+  :deep(.vue-flow__edge:hover .vue-flow__edge-path) {
+    stroke: var(--color-primary) !important;
+  }
+
   :deep(.lineage-particle) {
     position: absolute;
     top: 0;
