@@ -644,7 +644,6 @@ const AnimatedFlowEdge = defineComponent({
     },
     markerEnd: String,
     style: Object as PropType<Record<string, string | number>>,
-    interactionWidth: { type: Number, default: 24 },
     data: {
       type: Object as PropType<FlowEdgeData>,
       required: true
@@ -825,7 +824,6 @@ const AnimatedFlowEdge = defineComponent({
         h(BaseEdge, {
           path,
           markerEnd: edgeProps.markerEnd,
-          interactionWidth: edgeProps.interactionWidth,
           style: lineStyle
         }),
         h('path', {
