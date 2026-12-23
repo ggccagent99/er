@@ -135,6 +135,9 @@ const relationshipEdges = computed<FieldEdge[]>(() => {
 })
 
 const fieldId = (owner: string, attribute: string) => JSON.stringify([owner, attribute])
+const selectionKey = computed(() =>
+  JSON.stringify([props.selection.owner, props.selection.attribute])
+)
 const entityId = (owner: string) => `entity:${owner}`
 const edgeId = (edge: FieldEdge) =>
   JSON.stringify([edge.sourceOwner, edge.sourceAttribute, edge.targetOwner, edge.targetAttribute])
@@ -522,14 +525,17 @@ const graph = computed(() => {
 
 const flowNodes = shallowRef<Node<EntityCardData>[]>([])
 const flowEdges = shallowRef<Edge[]>([])
+let currentSelectionKey = selectionKey.value
 
 watch(
   graph,
   ({ nodes, edges }) => {
-    const previousPositions = new Map(
-      flowNodes.value.map((node) => [node.id, node.position] as const)
-    )
+    const sameSelection = currentSelectionKey === selectionKey.value
+    const previousPositions = sameSelection
+      ? new Map(flowNodes.value.map((node) => [node.id, node.position] as const))
+      : new Map<string, Node<EntityCardData>['position']>()
 
+    currentSelectionKey = selectionKey.value
     flowNodes.value = nodes.map((node) => ({
       ...node,
       position: previousPositions.get(node.id) ?? node.position
@@ -932,6 +938,7 @@ defineExpose({ getDataURL })
 <template>
   <section ref="flowElement" class="lineage-view">
     <VueFlow
+      :key="selectionKey"
       v-model:nodes="flowNodes"
       v-model:edges="flowEdges"
       :node-types="nodeTypes"

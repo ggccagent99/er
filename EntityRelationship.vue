@@ -69,7 +69,6 @@ function selectEntity(entityName: string) {
 }
 
 function selectRelationship(owner: string, attribute: string, relationship: Relationship) {
-  graph?.selectAttribute(owner, attribute)
   activeEntityName.value = owner
   activeRelationship.value = { owner, attribute, relationship }
   mode.value = 'relationship'
