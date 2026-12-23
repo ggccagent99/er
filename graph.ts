@@ -147,7 +147,11 @@ export function renderEntityGraph(
   entities: Entity[],
   options: EntityGraphOptions = {}
 ): EntityGraphController {
+  const chartInitStartedAt = performance.now()
   const chart = echarts.init(element)
+  console.info('[ER performance] ECharts initialized', {
+    durationMs: Number((performance.now() - chartInitStartedAt).toFixed(1))
+  })
   const zr = chart.getZr()
 
   const nodes: GraphNode[] = []
@@ -157,10 +161,35 @@ export function renderEntityGraph(
   const relationshipAttributesByOwner = new Map<string, string[]>()
   const nodeById = new Map<string, GraphNode>()
   const attributeOwners = new Map<string, string>()
+  const graphPreparationStartedAt = performance.now()
 
   let selectedNodeId: string | null = null
   let reapplySelection: (() => void) | null = null
   let displayedAttributesOwner: string | null = null
+  let initialChartRenderStartedAt: number | null = null
+  let initialChartRenderReported = false
+  let pendingSelection: { startedAt: number; nodeType: string } | null = null
+
+  const onChartFinished = () => {
+    const finishedAt = performance.now()
+
+    if (initialChartRenderStartedAt !== null && !initialChartRenderReported) {
+      initialChartRenderReported = true
+      console.info('[ER performance] initial chart render finished', {
+        durationMs: Number((finishedAt - initialChartRenderStartedAt).toFixed(1))
+      })
+    }
+
+    if (pendingSelection) {
+      console.info('[ER performance] selection render finished', {
+        nodeType: pendingSelection.nodeType,
+        durationMs: Number((finishedAt - pendingSelection.startedAt).toFixed(1))
+      })
+      pendingSelection = null
+    }
+  }
+
+  chart.on('finished', onChartFinished)
 
   let isDragging = false
   let didDrag = false
@@ -826,9 +855,18 @@ export function renderEntityGraph(
     })
   }
 
+  console.info('[ER performance] graph prepared', {
+    durationMs: Number((performance.now() - graphPreparationStartedAt).toFixed(1)),
+    entityCount: entities.length,
+    nodeCount: nodeById.size,
+    renderedNodeCount: nodes.length,
+    linkCount: visibleLinks.length
+  })
+
   const layoutScale = Math.min(2.5, Math.max(1, Math.sqrt(nodes.length / 40)))
   currentGraphLinks = links
 
+  initialChartRenderStartedAt = performance.now()
   chart.setOption({
     tooltip: {
       trigger: 'item',
@@ -1128,6 +1166,15 @@ export function renderEntityGraph(
   }
 
   const selectNode = (clickedNode: GraphNode, toggle = true) => {
+    const selectionStartedAt = performance.now()
+    const nodeType =
+      clickedNode.nodeType === 'entity'
+        ? 'entity'
+        : clickedNode.category === 2
+          ? 'relationship'
+          : 'attribute'
+    pendingSelection = { startedAt: selectionStartedAt, nodeType }
+
     chart.dispatchAction({
       type: 'downplay',
       seriesIndex: 0
@@ -1138,6 +1185,12 @@ export function renderEntityGraph(
       reapplySelection = null
       showAttributesForEntity(null)
       resetHighlight()
+      console.info('[ER performance] selection update scheduled', {
+        nodeType,
+        durationMs: Number((performance.now() - selectionStartedAt).toFixed(1)),
+        nodeCount: nodes.length,
+        linkCount: links.length
+      })
       options.onSelect?.(null)
       return
     }
@@ -1181,6 +1234,12 @@ export function renderEntityGraph(
     }
 
     reapplySelection()
+    console.info('[ER performance] selection update scheduled', {
+      nodeType,
+      durationMs: Number((performance.now() - selectionStartedAt).toFixed(1)),
+      nodeCount: nodes.length,
+      linkCount: links.length
+    })
   }
 
   chart.on('click', (params: any) => {
@@ -1350,6 +1409,7 @@ export function renderEntityGraph(
       chart.off('click')
       chart.off('mouseover')
       chart.off('mouseout')
+      chart.off('finished', onChartFinished)
 
       zr.off('mousedown', onMouseDown)
       zr.off('mousemove', onMouseMove)

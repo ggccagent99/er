@@ -196,9 +196,15 @@ async function takeScreenshot() {
 }
 
 onMounted(async () => {
+  const metadataRequestStartedAt = performance.now()
+
   try {
     const response = await request(metadataRequest.ers)
     entities.value = response
+    console.info('[ER performance] metadata loaded', {
+      durationMs: Number((performance.now() - metadataRequestStartedAt).toFixed(1)),
+      entityCount: response.length
+    })
   } catch (error) {
     console.error('Failed to load entity relationship metadata.', error)
     ElMessage.error('Failed to load entity relationship metadata.')
