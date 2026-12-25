@@ -169,6 +169,22 @@ export function renderEntityGraph(
   let initialChartRenderStartedAt: number | null = null
   let initialChartRenderReported = false
   let pendingSelection: { startedAt: number; nodeType: string } | null = null
+  let longTaskObserver: PerformanceObserver | null = null
+
+  if (
+    typeof PerformanceObserver !== 'undefined' &&
+    PerformanceObserver.supportedEntryTypes?.includes('longtask')
+  ) {
+    longTaskObserver = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        console.info('[ER performance] main thread long task', {
+          startTimeMs: Number(entry.startTime.toFixed(1)),
+          durationMs: Number(entry.duration.toFixed(1))
+        })
+      }
+    })
+    longTaskObserver.observe({ type: 'longtask' })
+  }
 
   const onChartFinished = () => {
     const finishedAt = performance.now()
@@ -178,12 +194,28 @@ export function renderEntityGraph(
       console.info('[ER performance] initial chart render finished', {
         durationMs: Number((finishedAt - initialChartRenderStartedAt).toFixed(1))
       })
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          console.info('[ER performance] initial chart frame presented', {
+            durationMs: Number((performance.now() - initialChartRenderStartedAt!).toFixed(1))
+          })
+        })
+      })
     }
 
     if (pendingSelection) {
+      const selection = pendingSelection
       console.info('[ER performance] selection render finished', {
-        nodeType: pendingSelection.nodeType,
-        durationMs: Number((finishedAt - pendingSelection.startedAt).toFixed(1))
+        nodeType: selection.nodeType,
+        durationMs: Number((finishedAt - selection.startedAt).toFixed(1))
+      })
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          console.info('[ER performance] selection frame presented', {
+            nodeType: selection.nodeType,
+            durationMs: Number((performance.now() - selection.startedAt).toFixed(1))
+          })
+        })
       })
       pendingSelection = null
     }
@@ -1405,6 +1437,7 @@ export function renderEntityGraph(
 
     dispose: () => {
       resizeObserver.disconnect()
+      longTaskObserver?.disconnect()
 
       chart.off('click')
       chart.off('mouseover')

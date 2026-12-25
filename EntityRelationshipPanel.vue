@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onUpdated,
+  ref,
+  useTemplateRef,
+  watch
+} from 'vue'
 import {
   ArrowLeft,
   Star,
@@ -82,6 +91,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const panelSetupStartedAt = performance.now()
 const panelVisible = ref(true)
 const panelElement = useTemplateRef<HTMLElement>('panel')
 const panelPosition = ref<{ left: number; top: number } | null>(null)
@@ -92,6 +102,74 @@ const expandedEntityName = ref<string>()
 
 let dragOffset = { x: 0, y: 0 }
 let activePointerId: number | null = null
+let pendingPanelUpdate: { startedAt: number; id: number; reason: string } | null = null
+let panelUpdateId = 0
+let panelPaintFrame = 0
+
+watch(
+  () =>
+    [
+      props.entities,
+      props.mode,
+      props.activeEntityName,
+      props.activeRelationship
+    ] as const,
+  ([entities], [previousEntities]) => {
+    pendingPanelUpdate = {
+      startedAt: performance.now(),
+      id: ++panelUpdateId,
+      reason: entities !== previousEntities ? 'metadata' : 'selection'
+    }
+  },
+  { flush: 'sync' }
+)
+
+onMounted(() => {
+  console.info('[ER performance] panel initial DOM mounted', {
+    durationMs: Number((performance.now() - panelSetupStartedAt).toFixed(1)),
+    entityCount: props.entities.length,
+    renderedEntityCount: panelElement.value?.querySelectorAll('.global-entity').length ?? 0,
+    renderedAttributeCount: panelElement.value?.querySelectorAll('.attribute').length ?? 0,
+    renderedTreeNodeCount: panelElement.value?.querySelectorAll('.el-tree-node').length ?? 0
+  })
+
+  requestAnimationFrame(() => {
+    console.info('[ER performance] panel initial frame presented', {
+      durationMs: Number((performance.now() - panelSetupStartedAt).toFixed(1))
+    })
+  })
+})
+
+onUpdated(() => {
+  const update = pendingPanelUpdate
+
+  if (!update) {
+    return
+  }
+
+  pendingPanelUpdate = null
+  const patchedAt = performance.now()
+  console.info('[ER performance] panel DOM patched', {
+    reason: update.reason,
+    durationMs: Number((patchedAt - update.startedAt).toFixed(1)),
+    renderedEntityCount: panelElement.value?.querySelectorAll('.global-entity').length ?? 0,
+    renderedAttributeCount: panelElement.value?.querySelectorAll('.attribute').length ?? 0,
+    renderedTreeNodeCount: panelElement.value?.querySelectorAll('.el-tree-node').length ?? 0
+  })
+
+  void nextTick(() => {
+    panelPaintFrame = requestAnimationFrame(() => {
+      panelPaintFrame = requestAnimationFrame(() => {
+        if (update.id === panelUpdateId) {
+          console.info('[ER performance] panel frame presented', {
+            reason: update.reason,
+            durationMs: Number((performance.now() - update.startedAt).toFixed(1))
+          })
+        }
+      })
+    })
+  })
+})
 
 const panelStyle = computed(() =>
   panelPosition.value
@@ -165,6 +243,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointermove', movePanel)
   window.removeEventListener('pointerup', stopPanelDrag)
   window.removeEventListener('pointercancel', stopPanelDrag)
+  cancelAnimationFrame(panelPaintFrame)
 })
 
 const entityByName = computed(() => {
@@ -195,15 +274,22 @@ const visibleEntityNames = computed(() => {
 
 const activeEntity = computed(() => entityByName.value.get(props.activeEntityName))
 
-const activeEntityAttributes = computed(() =>
-  Object.entries(activeEntity.value?.attributes ?? {})
+const activeEntityAttributes = computed(() => {
+  const startedAt = performance.now()
+  const attributes = Object.entries(activeEntity.value?.attributes ?? {})
     .map(([name, value]) => ({ name, value, relationships: getRelationships(value) }))
     .sort((a, b) => {
       const priorityA = a.relationships.length ? 0 : 1
       const priorityB = b.relationships.length ? 0 : 1
       return priorityA - priorityB || a.name.localeCompare(b.name)
     })
-)
+
+  console.info('[ER performance] panel attributes computed', {
+    durationMs: Number((performance.now() - startedAt).toFixed(1)),
+    attributeCount: attributes.length
+  })
+  return attributes
+})
 
 const activeRelationshipDescription = computed(
   () => props.activeRelationship?.relationship.description
@@ -321,16 +407,33 @@ function makeEntityTree(
 }
 
 const relationshipTree = computed<TreeItem[]>(() => {
+  const startedAt = performance.now()
+  let tree: TreeItem[]
+
   if (props.mode === 'entity' && props.activeEntityName) {
-    return [
+    tree = [
       makeEntityTree(props.activeEntityName, new Set(), `entity:${props.activeEntityName}:root`)
     ]
-  }
-  if (props.mode === 'relationship' && props.activeRelationship) {
+  } else if (props.mode === 'relationship' && props.activeRelationship) {
     const { owner, attribute } = props.activeRelationship
-    return [makeEntityTree(owner, new Set(), `entity:${owner}:root`, [attribute], true)]
+    tree = [makeEntityTree(owner, new Set(), `entity:${owner}:root`, [attribute], true)]
+  } else {
+    tree = []
   }
-  return []
+
+  let nodeCount = 0
+  const queue = [...tree]
+  while (queue.length) {
+    const node = queue.pop()!
+    nodeCount += 1
+    if (node.children) queue.push(...node.children)
+  }
+
+  console.info('[ER performance] panel relationship tree computed', {
+    durationMs: Number((performance.now() - startedAt).toFixed(1)),
+    nodeCount
+  })
+  return tree
 })
 
 function getEntityStats(entityName: string) {
@@ -403,12 +506,28 @@ function getRelationshipStats() {
   return { entities: visitedEntities.size, relationships: visitedEdges.size }
 }
 
-const entityStats = computed(() =>
-  props.activeEntityName
+const entityStats = computed(() => {
+  const startedAt = performance.now()
+  const result = props.activeEntityName
     ? getEntityStats(props.activeEntityName)
     : { entities: 0, relationships: 0, attribute: 0 }
-)
-const relationshipStats = computed(getRelationshipStats)
+  console.info('[ER performance] panel entity stats computed', {
+    durationMs: Number((performance.now() - startedAt).toFixed(1)),
+    entityCount: result.entities,
+    relationshipCount: result.relationships
+  })
+  return result
+})
+const relationshipStats = computed(() => {
+  const startedAt = performance.now()
+  const result = getRelationshipStats()
+  console.info('[ER performance] panel relationship stats computed', {
+    durationMs: Number((performance.now() - startedAt).toFixed(1)),
+    entityCount: result.entities,
+    relationshipCount: result.relationships
+  })
+  return result
+})
 
 function isTreeItemSelected(item: TreeItem): boolean {
   if (item.kind === 'entity') {
