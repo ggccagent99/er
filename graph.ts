@@ -160,6 +160,7 @@ export function renderEntityGraph(
   const relationshipEdgesBySource = new Map<string, RelationshipEdge[]>()
   const relationshipAttributesByOwner = new Map<string, string[]>()
   const nodeById = new Map<string, GraphNode>()
+  const entityNodesByName = new Map<string, GraphNode>()
   const attributeOwners = new Map<string, string>()
   const graphPreparationStartedAt = performance.now()
 
@@ -229,6 +230,8 @@ export function renderEntityGraph(
   let lastY = 0
   let currentZoom = 1
   let currentGraphLinks: GraphLink[] = []
+  let currentGraphNodes: GraphNode[] = []
+  let currentGraphNodeIndexById = new Map<string, number>()
 
   const getLinksForCurrentZoom = (graphLinks: GraphLink[]) =>
     currentZoom >= RELATIONSHIP_LABEL_ZOOM_THRESHOLD
@@ -283,6 +286,7 @@ export function renderEntityGraph(
 
     nodes.push(node)
     nodeById.set(id, node)
+    entityNodesByName.set(name, node)
     return node
   }
 
@@ -437,6 +441,63 @@ export function renderEntityGraph(
     )
   )
 
+  const entityRelationshipDirections = new Map<string, Set<string>>()
+  for (const edge of representativeEdges) {
+    const sourceNode = nodeById.get(edge.sourceAttributeId)
+    if (!sourceNode?.owner || !entityNodesByName.has(edge.targetEntityName)) {
+      continue
+    }
+
+    const pairKey = JSON.stringify(
+      [sourceNode.owner, edge.targetEntityName].sort((a, b) => a.localeCompare(b))
+    )
+    const directions = entityRelationshipDirections.get(pairKey) ?? new Set<string>()
+    directions.add(JSON.stringify([sourceNode.owner, edge.targetEntityName]))
+    entityRelationshipDirections.set(pairKey, directions)
+  }
+
+  const entityOverviewLinks: GraphLink[] = []
+  const entityLinksBySource = new Map<string, GraphLink[]>()
+  for (const [pairKey, directions] of entityRelationshipDirections) {
+    const firstDirection = directions.values().next().value
+    if (!firstDirection) {
+      continue
+    }
+
+    const [firstName, secondName] = JSON.parse(pairKey) as [string, string]
+    const isBidirectional =
+      firstName !== secondName &&
+      directions.has(JSON.stringify([firstName, secondName])) &&
+      directions.has(JSON.stringify([secondName, firstName]))
+    const [sourceName, targetName] = isBidirectional
+      ? [firstName, secondName]
+      : (JSON.parse(firstDirection) as [string, string])
+    const link: GraphLink = {
+      source: entityId(sourceName),
+      target: entityId(targetName),
+      lineStyle: {
+        color: COLOR.relationship,
+        width: 1.4,
+        curveness: 0.12
+      },
+      symbol: isBidirectional ? ['arrow', 'arrow'] : ['none', 'arrow'],
+      symbolSize: 8
+    }
+
+    entityOverviewLinks.push(link)
+    const outgoingLinks = entityLinksBySource.get(sourceName) ?? []
+    outgoingLinks.push(link)
+    entityLinksBySource.set(sourceName, outgoingLinks)
+
+    if (isBidirectional) {
+      const reverseLinks = entityLinksBySource.get(targetName) ?? []
+      reverseLinks.push(link)
+      entityLinksBySource.set(targetName, reverseLinks)
+    }
+  }
+
+  const entityOverviewNodes = [...entityNodesByName.values()]
+
   const visibleNodes = nodes.filter((node) => {
     if (node.nodeType !== 'attribute' || node.category !== 2) {
       return true
@@ -555,10 +616,7 @@ export function renderEntityGraph(
 
   const graphWidth = Math.max(chart.getWidth(), 600)
   const graphHeight = Math.max(chart.getHeight(), 400)
-  const entityNames = nodes
-    .filter((node) => node.nodeType === 'entity')
-    .map((node) => node.name)
-    .sort((a, b) => a.localeCompare(b))
+  const entityNames = [...entityNodesByName.keys()].sort((a, b) => a.localeCompare(b))
   const adjacentEntities = new Map<string, Set<string>>()
   for (const name of entityNames) {
     adjacentEntities.set(name, new Set())
@@ -683,6 +741,81 @@ export function renderEntityGraph(
     node.x = ownerPosition.x + (column - (columns - 1) / 2) * 145
     node.y =
       ownerPosition.y + 55 + (node.category === 1 ? relationshipRows + row : row) * 42
+  }
+
+  const positionEntitiesByDepth = (
+    entityNamesToPosition: Iterable<string>,
+    depths: Map<string, number>
+  ) => {
+    const positionedNodes = new Map<string, GraphNode>()
+    const entitiesByDepth = new Map<number, string[]>()
+    for (const name of entityNamesToPosition) {
+      const depth = depths.get(name) ?? 0
+      const names = entitiesByDepth.get(depth) ?? []
+      names.push(name)
+      entitiesByDepth.set(depth, names)
+    }
+
+    const sortedEntityDepths = [...entitiesByDepth.keys()].sort((a, b) => a - b)
+    const maxEntityDepth = Math.max(0, ...sortedEntityDepths)
+    const layerGap = Math.max(
+      230,
+      (Math.max(chart.getHeight(), 400) - 120) / Math.max(maxEntityDepth, 1)
+    )
+    const width = Math.max(chart.getWidth(), 600)
+
+    for (const depth of sortedEntityDepths) {
+      const names = entitiesByDepth.get(depth)!
+      names.sort((a, b) => a.localeCompare(b))
+      const contentWidth = Math.max(width, (names.length + 1) * 220)
+      const horizontalGap = contentWidth / (names.length + 1)
+      const left = (width - contentWidth) / 2
+
+      names.forEach((name, index) => {
+        const node = entityNodesByName.get(name)
+        if (node) {
+          positionedNodes.set(name, {
+            ...node,
+            x: left + horizontalGap * (index + 1),
+            y: 60 + depth * layerGap
+          })
+        }
+      })
+    }
+
+    return positionedNodes
+  }
+
+  const collectEntityGraphClosure = (rootName: string) => {
+    const depths = new Map<string, number>([[rootName, 0]])
+    const visibleLinks = new Set<GraphLink>()
+    const queue = [rootName]
+
+    for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
+      const sourceName = queue[queueIndex]
+      const sourceDepth = depths.get(sourceName) ?? 0
+
+      for (const link of entityLinksBySource.get(sourceName) ?? []) {
+        visibleLinks.add(link)
+        const targetId = link.source === entityId(sourceName) ? link.target : link.source
+        const targetName = targetId.slice('entity:'.length)
+        const nextDepth = sourceDepth + 1
+        const currentDepth = depths.get(targetName)
+
+        if (currentDepth === undefined || nextDepth < currentDepth) {
+          depths.set(targetName, nextDepth)
+          queue.push(targetName)
+        }
+      }
+    }
+
+    return {
+      nodes: [...depths.keys()]
+        .map((name) => entityNodesByName.get(name))
+        .filter((node): node is GraphNode => !!node),
+      links: [...visibleLinks],
+      depths
+    }
   }
 
   const showAttributesForEntity = (owner: string | null) => {
@@ -820,6 +953,8 @@ export function renderEntityGraph(
   }
 
   const updateGraph = (data: GraphNode[], graphLinks: GraphLink[]) => {
+    currentGraphNodes = data
+    currentGraphNodeIndexById = new Map(data.map((node, index) => [node.id, index]))
     const selectedNode = selectedNodeId ? nodeById.get(selectedNodeId) : undefined
 
     if (!selectedNode || selectedNode.nodeType === 'entity') {
@@ -1026,11 +1161,15 @@ export function renderEntityGraph(
     layout: 'deterministic',
     entityCount: entities.length,
     nodeCount: nodeById.size,
-    renderedNodeCount: nodes.length,
-    linkCount: links.length
+    renderedNodeCount: entityOverviewNodes.length,
+    linkCount: entityOverviewLinks.length
   })
 
-  currentGraphLinks = links
+  currentGraphLinks = entityOverviewLinks
+  currentGraphNodes = entityOverviewNodes
+  currentGraphNodeIndexById = new Map(
+    entityOverviewNodes.map((node, index) => [node.id, index])
+  )
 
   initialChartRenderStartedAt = performance.now()
   chart.setOption({
@@ -1073,8 +1212,8 @@ export function renderEntityGraph(
         type: 'graph',
         layout: 'none',
         ...createViewConfig(),
-        data: nodes,
-        links: getLinksForCurrentZoom(links),
+        data: entityOverviewNodes,
+        links: getLinksForCurrentZoom(entityOverviewLinks),
         categories: [
           {
             name: LABEL.entity,
@@ -1160,7 +1299,7 @@ export function renderEntityGraph(
       })
 
   const resetHighlight = () => {
-    const resetNodes = nodes.map((node) => ({
+    const resetNodes = entityOverviewNodes.map((node) => ({
       ...node,
       fixed: false,
       draggable: false,
@@ -1170,12 +1309,7 @@ export function renderEntityGraph(
       },
       itemStyle: {
         ...node.itemStyle,
-        color:
-          node.nodeType === 'entity'
-            ? COLOR.entity
-            : node.category === 2
-              ? COLOR.relationshipAttr
-              : COLOR.attr,
+        color: COLOR.entity,
         opacity: 1,
         borderWidth: 0,
         borderColor: undefined
@@ -1186,53 +1320,42 @@ export function renderEntityGraph(
       }
     }))
 
-    const resetLinks = links.map((link) => ({
+    const resetLinks = entityOverviewLinks.map((link) => ({
       ...link,
       lineStyle: {
         ...link.lineStyle,
         opacity: 0.85
       },
-      label: {
-        ...link.label,
-        opacity: 1
-      }
+      label: link.label
     }))
 
     updateGraph(resetNodes, resetLinks)
   }
 
   const applyEntityHighlight = (selectedNode: GraphNode) => {
-    const { visibleEntities, visibleRelationshipLinks } = collectDirectedEntityClosure(
-      selectedNode.name
-    )
+    const closure = collectEntityGraphClosure(selectedNode.name)
+    const positionedNodes = positionEntitiesByDepth(closure.depths.keys(), closure.depths)
 
-    const highlightedNodes = styleNodes((node) => {
-      const ownerName = node.nodeType === 'entity' ? node.name : node.owner
-      const isSelected = node.id === selectedNode.id
-      const isHighlighted = ownerName !== undefined && visibleEntities.has(ownerName)
-
-      return {
-        opacity: isHighlighted ? 1 : 0.12,
-        borderWidth: 0,
-        color: isSelected ? COLOR.selected : undefined,
-        labelOpacity: isHighlighted ? 1 : 0.2
+    const highlightedNodes = closure.nodes.map((node) => ({
+      ...(positionedNodes.get(node.name) ?? node),
+      itemStyle: {
+        ...node.itemStyle,
+        color: node.id === selectedNode.id ? COLOR.selected : COLOR.entity,
+        opacity: 1,
+        borderWidth: 0
+      },
+      label: {
+        ...node.label,
+        opacity: 1
       }
-    })
-
-    const highlightedLinks = styleLinks((link) => {
-      const source = nodeById.get(link.source)
-      const target = nodeById.get(link.target)
-
-      const isOwnerLink =
-        source?.nodeType === 'entity' &&
-        target?.nodeType === 'attribute' &&
-        visibleEntities.has(source.name) &&
-        visibleEntities.has(target.owner ?? '')
-
-      const isTraversedRelationship = visibleRelationshipLinks.has(`${link.source}|${link.target}`)
-
-      return isOwnerLink || isTraversedRelationship
-    })
+    }))
+    const highlightedLinks = closure.links.map((link) => ({
+      ...link,
+      lineStyle: {
+        ...link.lineStyle,
+        opacity: 0.85
+      }
+    }))
 
     updateGraph(highlightedNodes, highlightedLinks)
   }
@@ -1348,8 +1471,8 @@ export function renderEntityGraph(
       console.info('[ER performance] selection update scheduled', {
         nodeType,
         durationMs: Number((performance.now() - selectionStartedAt).toFixed(1)),
-        nodeCount: nodes.length,
-        linkCount: links.length
+        nodeCount: currentGraphNodes.length,
+        linkCount: currentGraphLinks.length
       })
       options.onSelect?.(null)
       return
@@ -1365,7 +1488,7 @@ export function renderEntityGraph(
 
     showAttributesForEntity(
       clickedNode.nodeType === 'entity'
-        ? clickedNode.name
+        ? null
         : clickedNode.category === 1
           ? (clickedNode.owner ?? null)
           : null
@@ -1397,8 +1520,8 @@ export function renderEntityGraph(
     console.info('[ER performance] selection update scheduled', {
       nodeType,
       durationMs: Number((performance.now() - selectionStartedAt).toFixed(1)),
-      nodeCount: nodes.length,
-      linkCount: links.length
+      nodeCount: currentGraphNodes.length,
+      linkCount: currentGraphLinks.length
     })
   }
 
@@ -1420,9 +1543,9 @@ export function renderEntityGraph(
       return
     }
 
-    const dataIndex = nodes.findIndex((node) => node.id === params.data!.id)
+    const dataIndex = currentGraphNodeIndexById.get(params.data.id)
 
-    if (dataIndex >= 0) {
+    if (dataIndex !== undefined) {
       chart.dispatchAction({
         type: 'highlight',
         seriesIndex: 0,
@@ -1436,9 +1559,9 @@ export function renderEntityGraph(
       return
     }
 
-    const dataIndex = nodes.findIndex((node) => node.id === params.data!.id)
+    const dataIndex = currentGraphNodeIndexById.get(params.data.id)
 
-    if (dataIndex >= 0) {
+    if (dataIndex !== undefined) {
       chart.dispatchAction({
         type: 'downplay',
         seriesIndex: 0,
