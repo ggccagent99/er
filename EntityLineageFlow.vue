@@ -76,7 +76,8 @@ type EntityCardData = {
   onAttributeEnter: (attribute: string) => void
   onAttributeLeave: () => void
   onEntityClick: () => void
-  onAttributeClick: (attribute: string) => void
+  onAttributeClick: (attribute: string, clickCount: number) => void
+  onAttributeDoubleClick: (attribute: string) => void
 }
 
 type Particle = {
@@ -152,9 +153,14 @@ const colorForAttribute = (attribute: string) => {
 }
 
 const hoveredFieldId = ref<string | null>(null)
+const lastClickedFieldId = ref<string | null>(null)
 const animationEpoch = ref(0)
 const attributeElements = new Map<string, HTMLDivElement>()
 const attributeEffectTimers = new Map<string, number>()
+
+watch(selectionKey, () => {
+  lastClickedFieldId.value = null
+})
 
 const triggerAttributeEffect = (owner: string, attribute: string, effect: 'emit' | 'impact') => {
   const key = `${fieldId(owner, attribute)}:${effect}`
@@ -427,7 +433,19 @@ const graph = computed(() => {
             }
           },
           onEntityClick: () => emit('selectEntity', owner),
-          onAttributeClick: (attribute) => emit('selectAttribute', owner, attribute)
+          onAttributeClick: (attribute, clickCount) => {
+            const clickedFieldId = fieldId(owner, attribute)
+            if (lastClickedFieldId.value === clickedFieldId && clickCount === 1) {
+              emit('selectAttribute', owner, attribute)
+            }
+            lastClickedFieldId.value = clickedFieldId
+            const nextFieldId = clickedFieldId
+            if (hoveredFieldId.value !== nextFieldId) {
+              hoveredFieldId.value = nextFieldId
+              animationEpoch.value = performance.now()
+            }
+          },
+          onAttributeDoubleClick: (attribute) => emit('selectAttribute', owner, attribute)
         },
         draggable: true,
         selectable: false,
@@ -504,7 +522,7 @@ const graph = computed(() => {
           offset: 24
         },
         style: {
-          stroke: '#999',
+          stroke: hoveredFieldId.value && relatedToHover ? '#f00' : '#999',
           strokeWidth: 1.4,
           strokeDasharray: '5 4',
           opacity: !hoveredFieldId.value || relatedToHover ? 1 : 0.2
@@ -606,7 +624,11 @@ const EntityCardNode = defineComponent({
                 onMouseleave: nodeProps.data.onAttributeLeave,
                 onClick: (event: MouseEvent) => {
                   event.stopPropagation()
-                  nodeProps.data.onAttributeClick(attribute.name)
+                  nodeProps.data.onAttributeClick(attribute.name, event.detail)
+                },
+                onDblclick: (event: MouseEvent) => {
+                  event.stopPropagation()
+                  nodeProps.data.onAttributeDoubleClick(attribute.name)
                 }
               },
               [h('span', attribute.name)]
