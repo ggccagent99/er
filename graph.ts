@@ -497,6 +497,10 @@ export function renderEntityGraph(
   }
 
   const entityOverviewNodes = [...entityNodesByName.values()]
+  const overviewLayoutScale = Math.min(
+    2.5,
+    Math.max(1, Math.sqrt(entityOverviewNodes.length / 40))
+  )
 
   const visibleNodes = nodes.filter((node) => {
     if (node.nodeType !== 'attribute' || node.category !== 2) {
@@ -1229,9 +1233,9 @@ export function renderEntityGraph(
           }
         ],
         force: {
-          repulsion: 450,
-          edgeLength: [100, 160],
-          gravity: 0.08,
+          repulsion: 600 * overviewLayoutScale,
+          edgeLength: [80 * overviewLayoutScale, 120 * overviewLayoutScale],
+          gravity: 0.08 / overviewLayoutScale,
           layoutAnimation: false
         },
         lineStyle: {
