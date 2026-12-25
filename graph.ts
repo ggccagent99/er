@@ -30,6 +30,7 @@ type GraphNode = {
   id: string
   name: string
   nodeType: 'entity' | 'attribute'
+  overviewRelationship?: boolean
   owner?: string
   category: number
   symbol: string
@@ -457,46 +458,68 @@ export function renderEntityGraph(
   }
 
   const entityOverviewLinks: GraphLink[] = []
-  const entityLinksBySource = new Map<string, GraphLink[]>()
-  for (const [pairKey, directions] of entityRelationshipDirections) {
-    const firstDirection = directions.values().next().value
-    if (!firstDirection) {
-      continue
-    }
+  const entityOverviewNodes = [...entityNodesByName.values()]
+  const entityLinksBySource = new Map<string, Set<string>>()
+  const relationshipNodesByDirection = new Map<string, GraphNode>()
+  const linksByDirection = new Map<string, GraphLink[]>()
+  for (const directions of entityRelationshipDirections.values()) {
+    for (const direction of directions) {
+      const [sourceName, targetName] = JSON.parse(direction) as [string, string]
+      const relationshipNode: GraphNode = {
+        id: `overview-relationship:${direction}`,
+        name: '',
+        nodeType: 'attribute',
+        overviewRelationship: true,
+        owner: sourceName,
+        category: 2,
+        symbol: 'circle',
+        symbolSize: 18,
+        relationshipTargets: [targetName],
+        fixed: false,
+        draggable: false,
+        emphasis: { disabled: false },
+        itemStyle: {
+          color: COLOR.relationshipAttr,
+          borderWidth: 0
+        },
+        label: {
+          show: false
+        }
+      }
+      const isBidirectional = directions.has(JSON.stringify([targetName, sourceName]))
+      const sourceLink: GraphLink = {
+        source: entityId(sourceName),
+        target: relationshipNode.id,
+        lineStyle: {
+          color: COLOR.relationship,
+          width: 1.4,
+          curveness: 0.12
+        },
+        symbol: ['none', 'none']
+      }
+      const targetLink: GraphLink = {
+        source: relationshipNode.id,
+        target: entityId(targetName),
+        lineStyle: {
+          color: COLOR.relationship,
+          width: 1.4,
+          curveness: isBidirectional ? 0.12 : 0
+        },
+        symbol: ['none', 'arrow'],
+        symbolSize: 8
+      }
+      const directionLinks = [sourceLink, targetLink]
+      const outgoingEntities = entityLinksBySource.get(sourceName) ?? new Set<string>()
 
-    const [firstName, secondName] = JSON.parse(pairKey) as [string, string]
-    const isBidirectional =
-      firstName !== secondName &&
-      directions.has(JSON.stringify([firstName, secondName])) &&
-      directions.has(JSON.stringify([secondName, firstName]))
-    const [sourceName, targetName] = isBidirectional
-      ? [firstName, secondName]
-      : (JSON.parse(firstDirection) as [string, string])
-    const link: GraphLink = {
-      source: entityId(sourceName),
-      target: entityId(targetName),
-      lineStyle: {
-        color: COLOR.relationship,
-        width: 1.4,
-        curveness: 0.12
-      },
-      symbol: isBidirectional ? ['arrow', 'arrow'] : ['none', 'arrow'],
-      symbolSize: 8
-    }
-
-    entityOverviewLinks.push(link)
-    const outgoingLinks = entityLinksBySource.get(sourceName) ?? []
-    outgoingLinks.push(link)
-    entityLinksBySource.set(sourceName, outgoingLinks)
-
-    if (isBidirectional) {
-      const reverseLinks = entityLinksBySource.get(targetName) ?? []
-      reverseLinks.push(link)
-      entityLinksBySource.set(targetName, reverseLinks)
+      outgoingEntities.add(targetName)
+      entityLinksBySource.set(sourceName, outgoingEntities)
+      relationshipNodesByDirection.set(direction, relationshipNode)
+      linksByDirection.set(direction, directionLinks)
+      entityOverviewNodes.push(relationshipNode)
+      entityOverviewLinks.push(...directionLinks)
     }
   }
 
-  const entityOverviewNodes = [...entityNodesByName.values()]
   const overviewLayoutScale = Math.min(
     2.5,
     Math.max(1, Math.sqrt(entityOverviewNodes.length / 40))
@@ -664,16 +687,24 @@ export function renderEntityGraph(
   const collectEntityGraphClosure = (rootName: string) => {
     const depths = new Map<string, number>([[rootName, 0]])
     const visibleLinks = new Set<GraphLink>()
+    const visibleRelationshipNodes = new Set<GraphNode>()
     const queue = [rootName]
 
     for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
       const sourceName = queue[queueIndex]
       const sourceDepth = depths.get(sourceName) ?? 0
 
-      for (const link of entityLinksBySource.get(sourceName) ?? []) {
-        visibleLinks.add(link)
-        const targetId = link.source === entityId(sourceName) ? link.target : link.source
-        const targetName = targetId.slice('entity:'.length)
+      for (const targetName of entityLinksBySource.get(sourceName) ?? []) {
+        const direction = JSON.stringify([sourceName, targetName])
+        const relationshipNode = relationshipNodesByDirection.get(direction)
+        const directionLinks = linksByDirection.get(direction)
+        if (relationshipNode && directionLinks) {
+          visibleRelationshipNodes.add(relationshipNode)
+          for (const link of directionLinks) {
+            visibleLinks.add(link)
+          }
+        }
+
         const nextDepth = sourceDepth + 1
         const currentDepth = depths.get(targetName)
 
@@ -685,9 +716,12 @@ export function renderEntityGraph(
     }
 
     return {
-      nodes: [...depths.keys()]
-        .map((name) => entityNodesByName.get(name))
-        .filter((node): node is GraphNode => !!node),
+      nodes: [
+        ...[...depths.keys()]
+          .map((name) => entityNodesByName.get(name))
+          .filter((node): node is GraphNode => !!node),
+        ...visibleRelationshipNodes
+      ],
       links: [...visibleLinks],
       depths
     }
@@ -839,12 +873,22 @@ export function renderEntityGraph(
         series: [
           {
             type: 'graph',
-            layout: 'none',
+            layout: selectedNodeId === null ? 'force' : 'none',
             preserveAspect: true,
             animation: false,
             animationDurationUpdate: 0,
             data,
             links: getLinksForCurrentZoom(graphLinks),
+            ...(selectedNodeId === null
+              ? {
+                  force: {
+                    repulsion: 600 * overviewLayoutScale,
+                    edgeLength: [80 * overviewLayoutScale, 120 * overviewLayoutScale],
+                    gravity: 0.08 / overviewLayoutScale,
+                    layoutAnimation: false
+                  }
+                }
+              : {}),
             emphasis: {
               disabled: selectedNodeId !== null,
               focus: 'adjacency',
@@ -1190,7 +1234,7 @@ export function renderEntityGraph(
       },
       itemStyle: {
         ...node.itemStyle,
-        color: COLOR.entity,
+        color: node.nodeType === 'entity' ? COLOR.entity : COLOR.relationshipAttr,
         opacity: 1,
         borderWidth: 0,
         borderColor: undefined
@@ -1217,19 +1261,47 @@ export function renderEntityGraph(
     const closure = collectEntityGraphClosure(selectedNode.name)
     const positionedNodes = positionEntitiesByDepth(closure.depths.keys(), closure.depths)
 
-    const highlightedNodes = closure.nodes.map((node) => ({
-      ...(positionedNodes.get(node.name) ?? node),
-      itemStyle: {
-        ...node.itemStyle,
-        color: node.id === selectedNode.id ? COLOR.selected : COLOR.entity,
-        opacity: 1,
-        borderWidth: 0
-      },
-      label: {
-        ...node.label,
-        opacity: 1
+    const highlightedNodes = closure.nodes.map((node) => {
+      let positionedNode = positionedNodes.get(node.name) ?? node
+
+      if (node.overviewRelationship && node.owner) {
+        const targetName = node.relationshipTargets?.[0]
+        const sourcePosition = positionedNodes.get(node.owner)
+        const targetPosition = targetName ? positionedNodes.get(targetName) : undefined
+
+        if (targetName && sourcePosition?.x !== undefined && targetPosition?.x !== undefined) {
+          const dx = targetPosition.x - sourcePosition.x
+          const dy = (targetPosition.y ?? 0) - (sourcePosition.y ?? 0)
+          const length = Math.hypot(dx, dy) || 1
+          const directionOffset = node.owner.localeCompare(targetName) > 0 ? 12 : -12
+
+          positionedNode = {
+            ...node,
+            x: (sourcePosition.x + targetPosition.x) / 2 - (dy / length) * directionOffset,
+            y: ((sourcePosition.y ?? 0) + (targetPosition.y ?? 0)) / 2 +
+              (dx / length) * directionOffset
+          }
+        }
       }
-    }))
+
+      return {
+        ...positionedNode,
+        itemStyle: {
+          ...node.itemStyle,
+          color: node.overviewRelationship
+            ? COLOR.relationshipAttr
+            : node.id === selectedNode.id
+              ? COLOR.selected
+              : COLOR.entity,
+          opacity: 1,
+          borderWidth: 0
+        },
+        label: {
+          ...node.label,
+          opacity: 1
+        }
+      }
+    })
     const highlightedLinks = closure.links.map((link) => ({
       ...link,
       lineStyle: {
@@ -1408,6 +1480,10 @@ export function renderEntityGraph(
 
   chart.on('click', (params: any) => {
     if (params.dataType !== 'node' || !params.data) {
+      return
+    }
+
+    if (params.data.overviewRelationship) {
       return
     }
 
