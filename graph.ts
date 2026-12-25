@@ -491,11 +491,12 @@ export function renderEntityGraph(
         source: entityId(sourceName),
         target: relationshipNode.id,
         lineStyle: {
-          color: COLOR.relationship,
+          color: COLOR.sourceLink,
           width: 1.4,
           curveness: 0.12
         },
-        symbol: ['none', 'none']
+        symbol: ['arrow', 'none'],
+        symbolSize: 8
       }
       const targetLink: GraphLink = {
         source: relationshipNode.id,
@@ -868,24 +869,26 @@ export function renderEntityGraph(
 
     if (!selectedNode || selectedNode.nodeType === 'entity') {
       currentGraphLinks = graphLinks
+      const useForceLayout =
+        selectedNodeId === null || selectedNode?.nodeType === 'entity'
 
       chart.setOption({
         series: [
           {
             type: 'graph',
-            layout: selectedNodeId === null ? 'force' : 'none',
+            layout: useForceLayout ? 'force' : 'none',
             preserveAspect: true,
-            animation: false,
-            animationDurationUpdate: 0,
+            animation: selectedNodeId !== null,
+            animationDurationUpdate: selectedNodeId === null ? 0 : 800,
             data,
             links: getLinksForCurrentZoom(graphLinks),
-            ...(selectedNodeId === null
+            ...(useForceLayout
               ? {
                   force: {
                     repulsion: 600 * overviewLayoutScale,
                     edgeLength: [80 * overviewLayoutScale, 120 * overviewLayoutScale],
                     gravity: 0.08 / overviewLayoutScale,
-                    layoutAnimation: false
+                    layoutAnimation: true
                   }
                 }
               : {}),
@@ -1151,7 +1154,7 @@ export function renderEntityGraph(
           repulsion: 600 * overviewLayoutScale,
           edgeLength: [80 * overviewLayoutScale, 120 * overviewLayoutScale],
           gravity: 0.08 / overviewLayoutScale,
-          layoutAnimation: false
+          layoutAnimation: true
         },
         lineStyle: {
           opacity: 0.85,
@@ -1259,49 +1262,23 @@ export function renderEntityGraph(
 
   const applyEntityHighlight = (selectedNode: GraphNode) => {
     const closure = collectEntityGraphClosure(selectedNode.name)
-    const positionedNodes = positionEntitiesByDepth(closure.depths.keys(), closure.depths)
-
-    const highlightedNodes = closure.nodes.map((node) => {
-      let positionedNode = positionedNodes.get(node.name) ?? node
-
-      if (node.overviewRelationship && node.owner) {
-        const targetName = node.relationshipTargets?.[0]
-        const sourcePosition = positionedNodes.get(node.owner)
-        const targetPosition = targetName ? positionedNodes.get(targetName) : undefined
-
-        if (targetName && sourcePosition?.x !== undefined && targetPosition?.x !== undefined) {
-          const dx = targetPosition.x - sourcePosition.x
-          const dy = (targetPosition.y ?? 0) - (sourcePosition.y ?? 0)
-          const length = Math.hypot(dx, dy) || 1
-          const directionOffset = node.owner.localeCompare(targetName) > 0 ? 12 : -12
-
-          positionedNode = {
-            ...node,
-            x: (sourcePosition.x + targetPosition.x) / 2 - (dy / length) * directionOffset,
-            y: ((sourcePosition.y ?? 0) + (targetPosition.y ?? 0)) / 2 +
-              (dx / length) * directionOffset
-          }
-        }
+    const highlightedNodes = closure.nodes.map((node) => ({
+      ...node,
+      itemStyle: {
+        ...node.itemStyle,
+        color: node.overviewRelationship
+          ? COLOR.relationshipAttr
+          : node.id === selectedNode.id
+            ? COLOR.selected
+            : COLOR.entity,
+        opacity: 1,
+        borderWidth: 0
+      },
+      label: {
+        ...node.label,
+        opacity: 1
       }
-
-      return {
-        ...positionedNode,
-        itemStyle: {
-          ...node.itemStyle,
-          color: node.overviewRelationship
-            ? COLOR.relationshipAttr
-            : node.id === selectedNode.id
-              ? COLOR.selected
-              : COLOR.entity,
-          opacity: 1,
-          borderWidth: 0
-        },
-        label: {
-          ...node.label,
-          opacity: 1
-        }
-      }
-    })
+    }))
     const highlightedLinks = closure.links.map((link) => ({
       ...link,
       lineStyle: {
