@@ -158,6 +158,11 @@ const animationEpoch = ref(0)
 const attributeElements = new Map<string, HTMLDivElement>()
 const attributeEffectTimers = new Map<string, number>()
 
+const activateAttributeHover = (owner: string, attribute: string) => {
+  hoveredFieldId.value = fieldId(owner, attribute)
+  animationEpoch.value = performance.now()
+}
+
 watch(selectionKey, () => {
   lastClickedFieldId.value = null
 })
@@ -419,13 +424,7 @@ const graph = computed(() => {
           attributes,
           selectedAttribute: owner === rootOwner ? rootAttribute : '',
           opacity: ownerOpacity,
-          onAttributeEnter: (attribute) => {
-            const nextFieldId = fieldId(owner, attribute)
-            if (hoveredFieldId.value !== nextFieldId) {
-              hoveredFieldId.value = nextFieldId
-              animationEpoch.value = performance.now()
-            }
-          },
+          onAttributeEnter: (attribute) => activateAttributeHover(owner, attribute),
           onAttributeLeave: () => {
             if (hoveredFieldId.value) {
               hoveredFieldId.value = null
@@ -439,11 +438,7 @@ const graph = computed(() => {
               emit('selectAttribute', owner, attribute)
             }
             lastClickedFieldId.value = clickedFieldId
-            const nextFieldId = clickedFieldId
-            if (hoveredFieldId.value !== nextFieldId) {
-              hoveredFieldId.value = nextFieldId
-              animationEpoch.value = performance.now()
-            }
+            activateAttributeHover(owner, attribute)
           },
           onAttributeDoubleClick: (attribute) => emit('selectAttribute', owner, attribute)
         },
