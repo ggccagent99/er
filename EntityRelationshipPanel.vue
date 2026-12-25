@@ -671,7 +671,7 @@ function toggleExpand(name: string) {
           <div v-for="entityName in visibleEntityNames" :key="entityName" class="global-entity">
             <div class="entity-row" @click.stop.prevent="emit('selectEntity', entityName)">
               <ElIcon class="icon"><Refrigerator /></ElIcon>
-              <div class="entity" @click="emit('selectEntity', entityName)">
+              <div class="entity">
                 <div class="name" v-text="entityName" />
                 <div v-if="entityByName.get(entityName)?.description" class="muted">
                   {{ entityByName.get(entityName)?.description }}

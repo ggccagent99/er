@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { ElMessage } from 'element-plus'
 import { renderEntityGraph, type EntityGraphController, type GraphSelection } from './graph'
 import { request, useMetadataRequest } from 'request'
@@ -32,7 +32,9 @@ const container = useTemplateRef<HTMLElement>('container')
 const lineageFlow = useTemplateRef('lineageFlow')
 const { t } = useI18n()
 const metadataRequest = useMetadataRequest()
-const entities = ref<Entity[]>([])
+const entities = shallowRef<Entity[]>([])
+const entityByName = shallowRef(new Map<string, Entity>())
+const incomingRelationshipByField = shallowRef(new Map<string, Relationship>())
 const mode = ref<Mode>('global')
 const activeEntityName = ref('')
 const activeRelationship = ref<{
@@ -75,24 +77,11 @@ function selectRelationship(owner: string, attribute: string, relationship: Rela
 }
 
 function getRelationshipForField(owner: string, attribute: string): Relationship | undefined {
-  const entity = entities.value.find((item) => item.name === owner)
-  const value = entity?.attributes?.[attribute]
+  const value = entityByName.value.get(owner)?.attributes?.[attribute]
   const outgoingRelationship = value?.relationships?.[0]
   if (outgoingRelationship) return outgoingRelationship
 
-  for (const candidate of entities.value) {
-    for (const [sourceAttribute, candidateAttribute] of Object.entries(
-      candidate.attributes ?? {}
-    )) {
-      const incomingRelationship = candidateAttribute?.relationships?.find(
-        (relationship) =>
-          relationship.name === owner && (relationship.attribute || sourceAttribute) === attribute
-      )
-      if (incomingRelationship) return incomingRelationship
-    }
-  }
-
-  return undefined
+  return incomingRelationshipByField.value.get(JSON.stringify([owner, attribute]))
 }
 
 function handleGraphSelection(selection: GraphSelection | null) {
@@ -110,9 +99,7 @@ function handleGraphSelection(selection: GraphSelection | null) {
 
   if (selection.kind === 'relationship') {
     const value =
-      entities.value.find((entity) => entity.name === selection.owner)?.attributes?.[
-        selection.attribute
-      ] ?? null
+      entityByName.value.get(selection.owner)?.attributes?.[selection.attribute] ?? null
     const relationship = value?.relationships?.[0]
 
     activeEntityName.value = selection.owner
@@ -201,6 +188,24 @@ onMounted(async () => {
   try {
     const response = await request(metadataRequest.ers)
     entities.value = response
+    const entitiesByName = new Map<string, Entity>()
+    const incomingRelationships = new Map<string, Relationship>()
+
+    for (const entity of response) {
+      entitiesByName.set(entity.name, entity)
+      for (const [sourceAttribute, value] of Object.entries(entity.attributes ?? {})) {
+        for (const relationship of value?.relationships ?? []) {
+          const targetAttribute = relationship.attribute || sourceAttribute
+          const key = JSON.stringify([relationship.name, targetAttribute])
+          if (!incomingRelationships.has(key)) {
+            incomingRelationships.set(key, relationship)
+          }
+        }
+      }
+    }
+
+    entityByName.value = entitiesByName
+    incomingRelationshipByField.value = incomingRelationships
     console.info('[ER performance] metadata loaded', {
       durationMs: Number((performance.now() - metadataRequestStartedAt).toFixed(1)),
       entityCount: response.length
