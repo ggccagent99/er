@@ -107,14 +107,12 @@ const COLOR = {
   selected: '#ee0077ff',
   relationship: '#ffd993ff',
   sourceLink: '#aab4c0',
-  relationshipAttr: '#ff932fff',
-  attr: '#91cc75'
+  relationshipAttr: '#ff932fff'
 }
 
 const LABEL = {
   entity: i18n.global.t('tools.er.entity'),
-  relationship: i18n.global.t('tools.er.relationship'),
-  attribute: i18n.global.t('tools.er.attribute')
+  relationship: i18n.global.t('tools.er.relationship')
 }
 
 const escapeHtml = (value: string) =>
@@ -139,8 +137,7 @@ const createViewConfig = () => ({
   preserveAspect: true,
   animation: false,
   animationDurationUpdate: 0,
-  scaleLimit: { ...SCALE_LIMIT },
-  draggable: false
+  scaleLimit: { ...SCALE_LIMIT }
 })
 
 export function renderEntityGraph(
@@ -269,7 +266,7 @@ export function renderEntityGraph(
       symbolSize: [100, 32],
       description,
       fixed: false,
-      draggable: false,
+      draggable: true,
       emphasis: { disabled: false },
       itemStyle: {
         borderWidth: 0,
@@ -335,14 +332,7 @@ export function renderEntityGraph(
           borderWidth: 0
         },
         label: {
-          show: true,
-          position: 'bottom',
-          distance: 5,
-          color: '#666',
-          fontSize: 12,
-          width: 140,
-          overflow: 'truncate',
-          ellipsis: '…'
+          show: false
         }
       }
 
@@ -493,10 +483,10 @@ export function renderEntityGraph(
         lineStyle: {
           color: COLOR.sourceLink,
           width: 1.4,
+          type: 'dashed',
           curveness: 0.12
         },
-        symbol: ['arrow', 'none'],
-        symbolSize: 8
+        symbol: ['none', 'none']
       }
       const targetLink: GraphLink = {
         source: relationshipNode.id,
@@ -504,6 +494,7 @@ export function renderEntityGraph(
         lineStyle: {
           color: COLOR.relationship,
           width: 1.4,
+          type: 'dashed',
           curveness: isBidirectional ? 0.12 : 0
         },
         symbol: ['none', 'arrow'],
@@ -1123,10 +1114,7 @@ export function renderEntityGraph(
       }
     },
     legend: {
-      data: [LABEL.entity, LABEL.attribute, LABEL.relationship],
-      selected: {
-        [LABEL.attribute]: false
-      },
+      data: [LABEL.entity, LABEL.relationship],
       bottom: 8
     },
     series: [
@@ -1140,10 +1128,6 @@ export function renderEntityGraph(
           {
             name: LABEL.entity,
             itemStyle: { color: COLOR.entity }
-          },
-          {
-            name: LABEL.attribute,
-            itemStyle: { color: COLOR.attr }
           },
           {
             name: LABEL.relationship,
@@ -1188,7 +1172,7 @@ export function renderEntityGraph(
         return {
           ...node,
           fixed: false,
-          draggable: false,
+          draggable: node.nodeType === 'entity',
           emphasis: {
             ...node.emphasis,
             disabled: selectedNodeId !== null
@@ -1230,7 +1214,7 @@ export function renderEntityGraph(
     const resetNodes = entityOverviewNodes.map((node) => ({
       ...node,
       fixed: false,
-      draggable: false,
+      draggable: node.nodeType === 'entity',
       emphasis: {
         ...node.emphasis,
         disabled: false
