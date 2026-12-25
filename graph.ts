@@ -107,6 +107,7 @@ const COLOR = {
   selected: '#ee0077ff',
   relationship: '#ffd993ff',
   sourceLink: '#aab4c0',
+  attr: '#91cc75',
   relationshipAttr: '#ff932fff'
 }
 
@@ -332,7 +333,14 @@ export function renderEntityGraph(
           borderWidth: 0
         },
         label: {
-          show: false
+          show: true,
+          position: 'bottom',
+          distance: 5,
+          color: '#666',
+          fontSize: 12,
+          width: 140,
+          overflow: 'truncate',
+          ellipsis: '…'
         }
       }
 
@@ -1128,6 +1136,9 @@ export function renderEntityGraph(
           {
             name: LABEL.entity,
             itemStyle: { color: COLOR.entity }
+          },
+          {
+            itemStyle: { color: COLOR.attr }
           },
           {
             name: LABEL.relationship,
