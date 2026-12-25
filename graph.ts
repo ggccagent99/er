@@ -1158,7 +1158,7 @@ export function renderEntityGraph(
 
   console.info('[ER performance] graph prepared', {
     durationMs: Number((performance.now() - graphPreparationStartedAt).toFixed(1)),
-    layout: 'deterministic',
+    layout: 'force-entity-overview',
     entityCount: entities.length,
     nodeCount: nodeById.size,
     renderedNodeCount: entityOverviewNodes.length,
@@ -1210,7 +1210,7 @@ export function renderEntityGraph(
     series: [
       {
         type: 'graph',
-        layout: 'none',
+        layout: 'force',
         ...createViewConfig(),
         data: entityOverviewNodes,
         links: getLinksForCurrentZoom(entityOverviewLinks),
@@ -1228,6 +1228,12 @@ export function renderEntityGraph(
             itemStyle: { color: COLOR.relationshipAttr }
           }
         ],
+        force: {
+          repulsion: 450,
+          edgeLength: [100, 160],
+          gravity: 0.08,
+          layoutAnimation: false
+        },
         lineStyle: {
           opacity: 0.85,
           curveness: 0.12
